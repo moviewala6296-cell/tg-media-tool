@@ -15,7 +15,9 @@ from telethon.extensions import BinaryReader
 from . import runtime
 from .engine import DcPool, build_file_location
 from .flood import FLOOD_ERRORS, tg_call
+from .links import detect_source_pattern
 from .models import media_size
+from .scanner import resolve_entity
 from .util import human_size
 
 #: how much / how long one check may take (kept small on purpose)
@@ -37,6 +39,23 @@ def pick_test_message(db):
         if getattr(msg, "file", None) and media_size(msg) >= 1_048_576 and getattr(msg, "document", None):
             return msg
     return None
+
+
+async def refresh_message(msg, cfg, gate):
+    """Re-read the test message so its file reference is current — they expire after a while."""
+    client = runtime.require_client()
+    if not cfg.links:
+        return msg
+    try:
+        kind, info = detect_source_pattern(cfg.links[0])
+        entity = await resolve_entity(kind, info, cfg, gate)
+        fresh = await tg_call(
+            gate, cfg, lambda: client.get_messages(entity, ids=msg.id), "refreshing the test file",
+            timeout=cfg.lookup_timeout,
+        )
+    except Exception:  # a refresh that fails must not hide the check itself
+        return msg
+    return fresh if fresh and media_size(fresh) > 0 else msg
 
 
 async def measure(msg, gate, cfg, budget_bytes=MAX_BYTES, budget_seconds=MAX_SECONDS) -> dict:
@@ -85,6 +104,15 @@ async def measure(msg, gate, cfg, budget_bytes=MAX_BYTES, budget_seconds=MAX_SEC
         "file_size": total,
         "dc": dc,
     }
+
+
+async def measure_with_refresh(msg, gate, cfg):
+    """measure(), refreshing the message once if its file reference has expired."""
+    try:
+        return await measure(msg, gate, cfg)
+    except (errors.FileReferenceExpiredError, errors.FileReferenceInvalidError):
+        msg = await refresh_message(msg, cfg, gate)
+        return await measure(msg, gate, cfg)
 
 
 def types_get_file(location, offset, limit):
@@ -146,8 +174,9 @@ async def check_speed(cfg, gate, db, say=None) -> dict:
         )
     say(f"⏱ Checking the download speed once ({human_size(min(MAX_BYTES, media_size(msg)))} of one file, "
         f"up to {MAX_SECONDS:.0f}s, one connection)…")
+    msg = await refresh_message(msg, cfg, gate)      # the saved list holds an old file reference
     ping = await latency_ms(gate, cfg)
-    result = await measure(msg, gate, cfg)
+    result = await measure_with_refresh(msg, gate, cfg)
     say(f"📶 Measured: {result['mbps']:.2f} MB/s "
         f"({human_size(result['bytes'])} in {result['seconds']:.1f}s, {result['chunks']} request(s)) · "
         f"round-trip {ping:.0f} ms")

@@ -86,3 +86,73 @@ def test_speedtest_is_an_action_and_a_cli_command():
 
     assert "speedtest" in app.ACTIONS
     assert "speedtest" in cli.build_parser()._subparsers._group_actions[0].choices
+
+
+class ExpiringClient:
+    """Fails once with an expired file reference, then serves the bytes."""
+
+    def __init__(self, data):
+        from types import SimpleNamespace
+
+        from conftest import FakeClient
+
+        self.inner = FakeClient(data)
+        self.session = SimpleNamespace(dc_id=2)
+        self.calls = 0
+
+    async def __call__(self, request):
+        from telethon import errors
+
+        self.calls += 1
+        if self.calls == 1:
+            raise errors.FileReferenceExpiredError(request=None)
+        return await self.inner(request)
+
+
+def test_expired_file_reference_is_refreshed_once(tmp_path, monkeypatch):
+    from tgmedia import runtime
+
+    data = b"z" * (1 * MB)
+    client = ExpiringClient(data)
+    runtime.client = client
+    refreshed = []
+    monkeypatch.setattr(speedtest, "refresh_message", lambda msg, cfg, gate: _same(msg, refreshed))
+    cfg = cfg_for(tmp_path)
+    msg = fake_message(len(data))
+    result = asyncio.run(speedtest.measure_with_refresh(msg, FloodGate(0, 60), cfg))
+    assert refreshed == [1], "the message was re-read once"
+    assert result["bytes"] == 1 * MB and client.calls == 3, "one failed request + two 512 KB chunks"
+    runtime.client = None
+
+
+async def _same(msg, seen):
+    seen.append(1)
+    return msg
+
+
+def test_engine_uses_the_adaptive_chunk_cap(tmp_path, fake_client):
+    """After a Telegram pause the run allows fewer chunk requests at once."""
+    from tgmedia.flood import FloodGate as Gate
+
+    gate = Gate(0, 60)
+    gate.set_chunk_cap(24)
+    assert gate.chunk_limit == 24
+    gate.ease_off()
+    assert gate.chunk_limit == 14, "24 * 0.6"
+    gate.ease_off()
+    assert gate.chunk_limit == 8
+    gate.chunk_limit = 1
+    gate.ease_off()
+    assert gate.chunk_limit == 1, "never below one"
+    # a calm minute allows one more again
+    gate._calm_since = 0
+    gate.maybe_speed_up()
+    assert gate.chunk_limit == 2
+
+
+def test_trip_on_a_download_eases_off():
+    gate = FloodGate(0, 60)
+    gate.set_chunk_cap(12)
+    gate.trip(5, "download #1")
+    assert gate.chunk_limit == 7, "12 * 0.6"
+    assert gate.remaining() > 0
