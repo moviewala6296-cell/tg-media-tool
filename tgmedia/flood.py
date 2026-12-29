@@ -53,8 +53,45 @@ class FloodGate:
         # Optional speed limit for file chunks, in MB/s (0 = no limit)
         self.limit_mb, self.chunk_mb = 0.0, 0.5
         self._next_chunk = 0.0
+        # How many chunk requests may be in flight at once. Telegram pauses a
+        # non-Premium account that asks for too much at once, so this is eased
+        # off after a pause and slowly raised again — for this run only.
+        self.chunk_cap = 0        # the cap the run started with (0 = unlimited)
+        self.chunk_limit = 0      # the cap right now
+        self._inflight = 0
+        self._calm_since = time.monotonic()
         saved = float(db.get_meta("cooldown_until", 0)) if db else 0.0
         self._until = time.monotonic() + max(0.0, saved - time.time())
+
+    # ---------- in-flight chunk requests ----------
+    def set_chunk_cap(self, cap: int):
+        """How many chunk requests the run may keep in flight (0 = no limit)."""
+        self.chunk_cap = self.chunk_limit = max(0, int(cap))
+        self._calm_since = time.monotonic()
+
+    async def chunk_slot(self):
+        """Wait until one more chunk request is allowed; call chunk_done() after it."""
+        while self.chunk_limit and self._inflight >= self.chunk_limit:
+            await asyncio.sleep(0.05)
+        self._inflight += 1
+
+    def chunk_done(self):
+        self._inflight = max(0, self._inflight - 1)
+
+    def ease_off(self, factor: float = 0.6):
+        """After a Telegram pause: allow fewer chunk requests at once."""
+        if not self.chunk_cap:
+            return
+        self.chunk_limit = max(1, int(self.chunk_limit * factor))
+        self._calm_since = time.monotonic()
+
+    def maybe_speed_up(self):
+        """A minute without a pause: allow one more chunk request again."""
+        if not self.chunk_cap or self.chunk_limit >= self.chunk_cap:
+            return
+        if time.monotonic() - self._calm_since > 60:
+            self.chunk_limit += 1
+            self._calm_since = time.monotonic()
 
     def remaining(self) -> float:
         """Seconds left of the current Telegram cooldown."""
@@ -68,6 +105,8 @@ class FloodGate:
         self._until = max(self._until, time.monotonic() + seconds)
         if self.db:
             self.db.set_meta("cooldown_until", time.time() + self.remaining())
+        if what.startswith("download"):
+            self.ease_off()          # ask for fewer chunks at once, this run only
         if new_wave or longer:
             say(f"⏳ Telegram asked for a {human_time(seconds)} pause ({what}).")
 

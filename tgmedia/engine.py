@@ -220,6 +220,8 @@ async def fast_download(msg, part: Path, cfg, gate, pool: DcPool, progress):
         while True:
             await gate.wait(paced=False)
             target = active_dc[0]
+            await gate.chunk_slot()      # Telegram is not asked for more than it allows
+            gate.maybe_speed_up()
             try:
                 # limit must always be the full chunk size, also for the last (shorter) chunk
                 request = GetFileRequest(location=location, offset=index * cs, limit=cs)
@@ -254,6 +256,8 @@ async def fast_download(msg, part: Path, cfg, gate, pool: DcPool, progress):
                 if target != client.session.dc_id:
                     await pool.drop(target)
                 await asyncio.sleep(min(2**attempt, 20))
+            finally:
+                gate.chunk_done()
 
     queue = deque(i for i in range(count) if i not in done)
 
@@ -405,6 +409,7 @@ async def execute_downloads(todo, cfg, gate, db):
     """Download the planned items in parallel. Returns (saved paths, failed message IDs, counters)."""
     await fresh_messages(todo, cfg, gate)
     gate.limit_mb, gate.chunk_mb = cfg.max_speed_mb, cfg.chunk_size / 1_048_576
+    gate.set_chunk_cap(cfg.parallel_downloads * cfg.chunk_workers)
     if gate.speed_cap:
         say(f"🚦 Downloading at up to {gate.speed_cap:.1f} MB/s (your max_speed_mb setting).")
     sp, pool, queue = Speed(), DcPool(), deque(todo)
