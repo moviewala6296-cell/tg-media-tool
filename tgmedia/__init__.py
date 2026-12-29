@@ -12,10 +12,10 @@ Start here:  ``python run.py --help``   ·   ``python run.py serve``
 """
 from __future__ import annotations
 
-__version__ = "3.3.1"
+__version__ = "3.4.0"
 
 #: Shown by ``--version`` and in the web page footer. Bump with every change.
-BUILD = "3.3.1 · 2026-12-29"
+BUILD = "3.4.0 · 2026-12-29"
 
 
 def version_line() -> str:

@@ -88,6 +88,13 @@ check-and-repair.
 * **Batch download from the page** — "Show batches" lists every batch with a ⬇️ Download button.
 * **Quiet output** — the screen shows the important lines only; the detail goes to
   `<data_dir>/tgmedia.log` (`--debug` shows it live).
+* **Uncompressed `.tar` archives** — `archive_format` is `tar` by default (no CPU spent, nothing to
+  unpack twice); set it to `zip` in Settings if you prefer a ZIP.
+* **Redownload everything** — the ♻️ action (or `python run.py redownload`) forgets the history for
+  the scanned chats and fetches every file again; it asks for a confirmation first.
+* **Colab keeps its memory on Drive** — the notebook mounts your Drive and stores the settings, the
+  login and the history there, so a runtime reset costs nothing; downloads stay in `/content` and
+  one run stops at 10 GB (`session_limit_gb`), the rest continues next run.
 * **Self update** — the ⟳ Update button in the page header (or `python run.py update`) pulls the newest
   code from GitHub. Your settings, session, history database and downloads are never touched; restart
   the tool afterwards.
@@ -128,7 +135,7 @@ tgmedia/               the package (see AGENTS.md for every function)
   session.py app.py                            — login + one place per command
   ui/console.py ui/colab.py ui/web.py          — the front-ends
 colab/                 the Colab notebook
-tests/                 142 tests, no network needed
+tests/                 149 tests, no network needed
 ```
 
 ## Testing

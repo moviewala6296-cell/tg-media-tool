@@ -125,6 +125,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `CHUNK_SIZES_KB` | allowed chunk sizes: 64, 128, 256, 512, 1024 |
 | `SETTINGS_FILE` | default settings file name (`tgmedia_settings.json`) |
 | `data_dir()` | default data folder: `$TGMEDIA_HOME` or `~/TelegramMediaTool` |
+| `drive_settings(drive_dir)` | Colab: settings/login/history on Drive, downloads in `/content`, `session_limit_gb = 10` (one run) |
 | `defaults()` | **every setting with its default** — add new settings here first |
 | `normalize(values)` | fill missing keys from the defaults, drop unknown keys, and give each value the type of its default (`_coerce`) |
 | `_coerce(value, template)` | "512" → 512 for an int setting, "false" → False for a bool (a `<select>` sends text) |
@@ -264,12 +265,13 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `_telethon_download(msg, part, cfg, gate, progress)` | fallback downloader |
 | `fast_download(msg, part, cfg, gate, pool, progress)` | **chunked, resumable** download (parallel chunk workers, `.meta` resume file) |
 | `download_to(msg, entity, target, cfg, gate, pool, progress)` | download + verify size + rename; refreshes an expired file link |
+| `trim_to_budget(items, limit_bytes)` | cut a todo list at the per-run byte budget (`session_limit_gb`; 0 = no limit) |
 | `disk_allows(target, size, reserved)` | free-space check before starting a file |
 | `plan_downloads(items, cfg, db, stats)` | decide what to fetch now; the ledger line per item |
 | `print_ledger(db, rows)` | one summary line per chat (counts per status); the per-file lines go to the debug log |
 | `Stalled` | a download stopped receiving data |
 | `execute_downloads(todo, cfg, gate, db)` | run the plan in parallel, retry stalls, record results |
-| `run_download(cfg, gate, db)` | plain (no batches) download mode + session summary |
+| `run_download(cfg, gate, db, forget_all=False)` | plain (no batches) download mode + session summary; `forget_all` forgets the history first (redownload everything) |
 
 ### `tgmedia/speedtest.py` — the one-off speed check (never a throttle)
 | Name | What it does |
@@ -322,14 +324,18 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `_exists(path)` | small path helper |
 | `batch_report(db)` | one line per batch: complete / partial / not started, plus `progress.current.batches(rows)` for the page's download buttons |
 | `write_index(db, cfg)` | `index.csv` (also copied to Drive) |
-| `run_batches(cfg, gate, db, batches, files, force, plan_only, batches_per_run)` | batch mode |
+| `run_batches(cfg, gate, db, batches, files, force, plan_only, batches_per_run, forget_all=False)` | batch mode; honours the per-run budget unless you named a batch |
 
 ### `tgmedia/pack.py`
 | Name | What it does |
 |---|---|
 | `progress_bar(total, label)` | tqdm if installed, else a no-op |
 | `finished_files(folder)` | real files only (no `.part/.meta/.tmp`) |
-| `make_zip(files, base, target, extra)` | ZIP + re-read every byte before the final name |
+| `make_tar(files, base, target, extra)` | **default archive**: an uncompressed tar, verified before the final name |
+| `check_tar(path, expected)` | raise when a tar does not hold exactly the expected files |
+| `check_archive(path, expected)` | pick tar or zip by the file name |
+| `make_archive(files, base, target, extra, fmt)` | `tar` (default, no compression) or `zip` — from `cfg.archive_format` |
+| `make_zip(files, base, target, extra)` | ZIP (stored) + re-read every byte before the final name |
 | `check_zip(path, expected)` | raise if damaged or the contents differ |
 | `copy_verified(src, dst_dir)` | chunked copy with verification; reuses an identical copy |
 | `set_delivered(db, paths, where)` | remember where a file was delivered |
@@ -383,6 +389,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 |---|---|
 | `ACTIONS` | every action name a UI may ask for |
 | `main(cfg, batches, files, force, plan_only, batches_per_run)` | validate → connect → open history → run the mode → always close safely |
+| `redownload_all` action | `main(cfg, forget_all=True)` — forgets the history for the scanned chats and fetches everything again (needs the confirm box in the page) |
 | `run_action(cfg, action, **params)` | **one entry point for all UIs**: resets the channel-list mode to `saved`, runs `_run_action`, and adds `folders` (where the saved files went) to the result |
 | `_run_action(...)` | the branches (one per action name) |
 | `config_from(values, require_links)` | thin alias for `settings.build_config` |
@@ -456,7 +463,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `run.py` | `python run.py …` launcher (puts this folder on `sys.path`) |
 | `requirements.txt` | `telethon==1.46.0`, `cryptg==0.6.0` (speed), `tqdm` (optional bars) |
 | `pyproject.toml` | packaging + the `tgmedia` console script |
-| `colab/Telegram_Media_Tool_Colab.ipynb` | thin notebook: install → login → settings → action → pack → repair |
+| `colab/Telegram_Media_Tool_Colab.ipynb` | thin notebook: install + mount Drive + login → settings → action → pack → repair. Settings, login and history live on Drive; downloads stay in `/content`; one run is capped at 10 GB |
 | `tests/` | see §5 |
 
 ---
@@ -484,7 +491,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 ## 5. Tests
 
 ```bash
-python -m pytest tests -q          # 142 tests, ~10 s, no network, no account
+python -m pytest tests -q          # 149 tests, ~10 s, no network, no account
 ```
 
 | File | Covers |
