@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 from conftest import fake_message
 
@@ -130,29 +131,48 @@ async def _same(msg, seen):
     return msg
 
 
-def test_engine_uses_the_adaptive_chunk_cap(tmp_path, fake_client):
-    """After a Telegram pause the run allows fewer chunk requests at once."""
-    from tgmedia.flood import FloodGate as Gate
-
-    gate = Gate(0, 60)
-    gate.set_chunk_cap(24)
-    assert gate.chunk_limit == 24
-    gate.ease_off()
-    assert gate.chunk_limit == 14, "24 * 0.6"
-    gate.ease_off()
-    assert gate.chunk_limit == 8
-    gate.chunk_limit = 1
-    gate.ease_off()
-    assert gate.chunk_limit == 1, "never below one"
-    # a calm minute allows one more again
-    gate._calm_since = 0
-    gate.maybe_speed_up()
-    assert gate.chunk_limit == 2
-
-
-def test_trip_on_a_download_eases_off():
+def test_the_ceiling_comes_from_what_telegram_allowed():
     gate = FloodGate(0, 60)
-    gate.set_chunk_cap(12)
+    gate.chunk_mb = 1.0
+    gate.note(30 * 1_048_576)          # 30 MB downloaded ...
+    gate._since = time.monotonic() - 10  # ... in 10 seconds
+    gate.ease_off(5)                    # then Telegram asked for 5 s
+    # 30 MB / (10 s + 5 s) = 2 MB/s allowed, with a 10 % margin
+    assert abs(gate.auto_mb - 1.8) < 0.2
+    assert gate.speed_cap == gate.auto_mb
+    assert gate.gap == 1.0 / gate.speed_cap
+
+
+def test_the_ceiling_never_drops_below_one_mb_and_recovers():
+    gate = FloodGate(0, 60)
+    for _ in range(6):                  # a bad patch: pause after pause, no data to measure
+        gate.ease_off(2)
+        assert gate.auto_mb >= 1.0, "never below 1 MB/s"
+    gate._calm_since = time.monotonic() - 21
+    before = gate.auto_mb
+    gate.maybe_speed_up()
+    assert gate.auto_mb == before * 1.10, "10 % more after 20 calm seconds"
+    gate.auto_mb = 59.0
+    gate._calm_since = time.monotonic() - 21
+    gate.maybe_speed_up()
+    assert gate.auto_mb == 0.0, "back to unlimited once it is high enough"
+
+
+def test_repeated_pauses_back_off_further():
+    gate = FloodGate(0, 60)
     gate.trip(5, "download #1")
-    assert gate.chunk_limit == 7, "12 * 0.6"
-    assert gate.remaining() > 0
+    first = gate.remaining()
+    gate._until = 0.0                      # the wave ends
+    gate.trip(5, "download #2")
+    second = gate.remaining()
+    gate._until = 0.0
+    gate.trip(5, "download #3")            # third time in one run: wait longer
+    third = gate.remaining()
+    assert second >= first and third > second + 5
+
+
+def test_the_user_ceiling_wins_when_it_is_lower():
+    gate = FloodGate(0, 60)
+    gate.limit_mb = 2.0
+    gate.auto_mb = 10.0
+    assert gate.speed_cap == 2.0

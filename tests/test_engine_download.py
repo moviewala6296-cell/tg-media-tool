@@ -114,18 +114,21 @@ def test_second_run_does_not_download_again(tmp_path, fake_client):
     db.close()
 
 
-def test_no_sticky_speed_cap_after_a_flood_wait(tmp_path):
-    """The old gate learned a 'safe speed' from a FloodWait and kept it for every later run."""
+def test_speed_ceiling_is_per_run_only(tmp_path):
+    """A Telegram pause slows this run a little; the next run starts at full speed."""
     db = HistoryDB(tmp_path / "history.sqlite")
-    db.set_meta("safe_mb", 1)  # written by the old version
+    db.set_meta("safe_mb", 1)  # written by the old v2 version
     gate = FloodGate(0.095, 60, db)
-    assert gate.speed_cap == 0.0, "a remembered safe speed must not throttle downloads"
+    assert gate.speed_cap == 0.0, "a remembered safe speed must not throttle a run"
     assert gate.gap == 0.0
+
     gate.trip(30, "download #1")
-    assert gate.speed_cap == 0.0, "a cooldown does not create a lasting cap"
-    assert gate.remaining() > 0, "the cooldown itself is still respected"
-    assert not hasattr(gate, "auto_mb")
-    db.close()
+    assert gate.remaining() > 0, "the cooldown itself is respected"
+    assert 1.0 <= gate.speed_cap <= 8.0, "this run slows down a little after a pause"
+    assert db.get_meta("safe_mb") == "1", "nothing is written to the database"
+
+    fresh = FloodGate(0.095, 60, db)
+    assert fresh.speed_cap == 0.0, "a new run starts at full speed again"
 
 
 def test_user_speed_limit_still_works():
