@@ -87,6 +87,9 @@ check-and-repair.
 * **Batch download from the page** — "Show batches" lists every batch with a ⬇️ Download button.
 * **Quiet output** — the screen shows the important lines only; the detail goes to
   `<data_dir>/tgmedia.log` (`--debug` shows it live).
+* **One folder to change** — `data_dir` is the base: `folder_template` and `history_db_path` are
+  *inside it* when left empty, and moving `data_dir` (CLI `--data-dir` or the web field) carries them
+  along. `python run.py db` prints the history file, the downloads folder and what the database holds.
 * **Gentle on a non-Premium account** — when Telegram pauses a download, the run asks for fewer
   chunks at once (never remembered, never applied to the next run), and the progress line shows
   MB/GB instead of raw bytes. Every finished run prints the folder it saved into.
@@ -120,7 +123,7 @@ tgmedia/               the package (see AGENTS.md for every function)
   session.py app.py                            — login + one place per command
   ui/console.py ui/colab.py ui/web.py          — the front-ends
 colab/                 the Colab notebook
-tests/                 129 tests, no network needed
+tests/                 132 tests, no network needed
 ```
 
 ## Testing

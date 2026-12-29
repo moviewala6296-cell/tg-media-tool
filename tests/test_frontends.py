@@ -141,6 +141,24 @@ def test_cli_empty_links_is_a_friendly_error(tmp_path, capsys):
     assert "login" in capsys.readouterr().out.lower()
 
 
+def test_data_dir_flag_moves_the_paths_that_lived_inside_it():
+    values = {"data_dir": "/old/data", "folder_template": "/old/data/downloads/{username}_{channel_id}",
+              "history_db_path": "/old/data/tg_media_history.sqlite", "use_google_drive": False,
+              "chunk_size_kb": 1024, "parallel_downloads": 4, "links_input": "", "set": []}
+
+    class Args:
+        drive = None
+        chunk_size_kb = None
+        parallel_downloads = None
+        links = None
+        set = ["data_dir=/new/data"]
+
+    out = cli.apply_overrides(values, Args())
+    assert out["data_dir"] == "/new/data"
+    assert out["folder_template"] == "/new/data/downloads/{username}_{channel_id}"
+    assert out["history_db_path"] == "/new/data/tg_media_history.sqlite"
+
+
 def test_apply_overrides_sets_flags():
     values = {"links_input": "", "use_google_drive": False, "chunk_size_kb": 1024, "parallel_downloads": 4}
 

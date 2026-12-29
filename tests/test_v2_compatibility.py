@@ -126,8 +126,9 @@ def test_the_default_paths_match_the_old_colab_layout():
     """In Colab the old notebook used /content/tg_media_history.sqlite — the notebook sets the same path."""
     d = settings.defaults()
     assert d["session_name"] == "tg_session"          # -> tg_session.session, same name as v2
-    assert d["history_db_path"].endswith("tg_media_history.sqlite")
-    assert "{username}_{channel_id}" in d["folder_template"]  # same folder layout as v2
+    cfg = settings.build_config({**d, "links_input": "x"})
+    assert str(cfg.history_db).endswith("tg_media_history.sqlite")
+    assert "{username}_{channel_id}" in cfg.folder_template  # same folder layout as v2
 
 
 def test_settings_point_at_old_files(tmp_path):

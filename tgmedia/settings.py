@@ -78,13 +78,14 @@ def defaults() -> dict:
         "remove_history_ids": "",
         "confirm_remove_history": False,
         # --- storage ---
+        # data_dir is the one folder to change: an empty path below means "inside it"
         "data_dir": str(base),
-        "history_db_path": str(base / "tg_media_history.sqlite"),
+        "history_db_path": "",
         "use_google_drive": False,
         "drive_dir": "/content/drive/MyDrive/TelegramMediaTool",
         "downloads_to_drive": False,
         # --- folders ---
-        "folder_template": str(base / "downloads" / "{username}_{channel_id}"),
+        "folder_template": "",
         "folder_layout": "by_type",
         "auto_separate_forums": True,
         # --- clone ---
@@ -117,12 +118,33 @@ def defaults() -> dict:
     }
 
 
+def _coerce(value, template):
+    """Give a value the type of its default (a <select> sends "512", not 512)."""
+    if isinstance(template, bool):
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+    if isinstance(template, int):
+        try:
+            return int(float(value))
+        except (TypeError, ValueError):
+            return template
+    if isinstance(template, float):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return template
+    if isinstance(template, str):
+        return str(value)
+    return value
+
+
 def normalize(values: dict | None) -> dict:
     """Fill in missing keys from the defaults; ignore keys we do not know."""
     out = defaults()
     for key, value in (values or {}).items():
         if key in out and value is not None:
-            out[key] = value
+            out[key] = _coerce(value, out[key])
     return out
 
 
@@ -272,7 +294,9 @@ def build_config(values: dict, require_links: bool = True) -> Cfg:
             raise ValueError("⚙️ drive_dir must start with /content/drive/")
     elif v["downloads_to_drive"]:
         raise ValueError("⚙️ downloads_to_drive needs use_google_drive ticked.")
-    template = str(v["folder_template"]).strip() or str(data_dir() / "downloads" / "{username}_{channel_id}")
+    work = Path(str(v["data_dir"]).strip() or data_dir())
+    # an empty path means "inside the data folder", so changing data_dir moves both of them
+    template = str(v["folder_template"]).strip() or str(work / "downloads" / "{username}_{channel_id}")
     if v["downloads_to_drive"]:
         template = str(drive / "downloads" / "{username}_{channel_id}")
     try:
@@ -286,7 +310,6 @@ def build_config(values: dict, require_links: bool = True) -> Cfg:
         removal = frozenset()
 
     chunk = max([s for s in CHUNK_SIZES_KB if s <= int(v["chunk_size_kb"])] or [64])
-    work = Path(str(v["data_dir"]).strip() or data_dir())
     return Cfg(
         links=links,
         run_mode=run,

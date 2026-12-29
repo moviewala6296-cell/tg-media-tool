@@ -150,6 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def apply_overrides(values: dict, args) -> dict:
     """Flags and --set KEY=VALUE on top of the settings file."""
+    before = str(values.get("data_dir") or "")
     for flag, key, kind in OVERRIDES:
         value = getattr(args, _dest(flag), None)
         if value is None:
@@ -161,7 +162,19 @@ def apply_overrides(values: dict, args) -> dict:
         if key not in values:
             raise SystemExit(f"Unknown setting: {key}")
         values[key] = _typed(raw, values[key])
+    _follow_data_dir(values, before)
     return values
+
+
+def _follow_data_dir(values: dict, before: str):
+    """When data_dir moves, the paths that were inside the old folder move with it."""
+    after = str(values.get("data_dir") or "")
+    if not before or not after or after == before:
+        return
+    for key in ("folder_template", "history_db_path"):
+        current = str(values.get(key) or "")
+        if current.startswith(before):
+            values[key] = after + current[len(before):]
 
 
 def _typed(raw: str, current):

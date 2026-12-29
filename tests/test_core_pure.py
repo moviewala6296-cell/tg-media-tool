@@ -12,9 +12,26 @@ from tgmedia.study import label_of, parse_ranges, parse_subjects, parse_topic_pl
 def test_defaults_are_complete_and_local():
     d = settings.defaults()
     assert d["links_input"] == "" and d["use_google_drive"] is False
-    assert "{username}" in d["folder_template"] and "{channel_id}" in d["folder_template"]
-    assert not d["folder_template"].startswith("/content"), "defaults work outside Colab"
     assert d["chunk_size_kb"] == 1024 and d["parallel_downloads"] == 4
+    # the paths follow data_dir when they are left empty
+    cfg = settings.build_config({**d, "links_input": "https://t.me/c/1/2"})
+    assert str(cfg.work_dir) == d["data_dir"]
+    assert cfg.folder_template == f"{d['data_dir']}/downloads/{{username}}_{{channel_id}}"
+    assert str(cfg.history_db) == f"{d['data_dir']}/tg_media_history.sqlite"
+    assert not cfg.folder_template.startswith("/content"), "defaults work outside Colab"
+
+
+def test_paths_follow_data_dir_when_empty(tmp_path):
+    values = {**settings.defaults(), "links_input": "x", "data_dir": str(tmp_path / "new place")}
+    cfg = settings.build_config(values)
+    assert cfg.folder_template == str(tmp_path / "new place" / "downloads" / "{username}_{channel_id}")
+    assert cfg.history_db == tmp_path / "new place" / "tg_media_history.sqlite"
+
+
+def test_values_keep_their_type():
+    """A <select> sends "512": it must come back as the number 512."""
+    values = settings.normalize({"chunk_size_kb": "512", "dl_photos": "false", "min_mib": "1.5", "links_input": "x"})
+    assert values["chunk_size_kb"] == 512 and values["dl_photos"] is False and values["min_mib"] == 1.5
 
 
 def test_build_config_maps_scan_modes():

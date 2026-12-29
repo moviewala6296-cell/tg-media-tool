@@ -124,13 +124,14 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `SETTINGS_FILE` | default settings file name (`tgmedia_settings.json`) |
 | `data_dir()` | default data folder: `$TGMEDIA_HOME` or `~/TelegramMediaTool` |
 | `defaults()` | **every setting with its default** — add new settings here first |
-| `normalize(values)` | fill missing keys from the defaults, drop unknown keys |
+| `normalize(values)` | fill missing keys from the defaults, drop unknown keys, and give each value the type of its default (`_coerce`) |
+| `_coerce(value, template)` | "512" → 512 for an int setting, "false" → False for a bool (a `<select>` sends text) |
 | `load(path)`, `save(values, path)` | read/write the JSON settings file |
 | `Cfg` (frozen dataclass) | the validated settings every other module reads |
 | `Cfg.zip_dir`, `Cfg.clone_tmp`, `Cfg.batch_root` | folders derived from the settings (one place to change them) |
 | `_id_set(name, raw)` | parse "1, 2 3" into a set of message numbers, or raise a clear error |
 | `_choice(name, value, allowed)` | validate an enum setting with a clear error |
-| `build_config(values, require_links=True)` | **all validation** → `Cfg` (scan_mode → text/captions/kinds, folder template, limits…) |
+| `build_config(values, require_links=True)` | **all validation** → `Cfg` (scan_mode → text/captions/kinds, folder template, limits…). An **empty** `folder_template` / `history_db_path` means "inside `data_dir`", so moving `data_dir` moves everything |
 | `tweak(cfg, **changes)` | small read-only edit (`dataclasses.replace`) |
 
 ### `tgmedia/links.py` — link parsing (pure text)
@@ -369,7 +370,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `_dest(flag)` | argparse destination name for a flag |
 | `_add_overrides(parser)` | add those flags to a subcommand |
 | `build_parser()` | every subcommand and its flags |
-| `apply_overrides(values, args)` | flags + `--set KEY=VALUE` on top of the settings file |
+| `apply_overrides(values, args)` | flags + `--set KEY=VALUE` on top of the settings file; `_follow_data_dir` moves the paths that lived inside the old `data_dir` |
 | `_typed(raw, current)` | keep the type of a setting when set from text |
 | `_dispatch(args, values)` | run the chosen command (async) |
 | `--debug` | also print the debug log to the terminal (it is always written to `<data_dir>/tgmedia.log`) |
@@ -459,7 +460,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 ## 5. Tests
 
 ```bash
-python -m pytest tests -q          # 129 tests, ~10 s, no network, no account
+python -m pytest tests -q          # 132 tests, ~10 s, no network, no account
 ```
 
 | File | Covers |

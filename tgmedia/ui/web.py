@@ -664,11 +664,11 @@ const LABELS = {
   remove_history_ids:['Forget history for IDs','destructive — makes them download again'],
   confirm_remove_history:['Confirm forgetting','needed before the line above does anything'],
   data_dir:['Data folder','history, zips and temporary files'],
-  history_db_path:['History database','the SQLite file'],
+  history_db_path:['History database','empty = inside the data folder'],
   use_google_drive:['Use Google Drive','Colab only'],
   drive_dir:['Drive folder','Colab only'],
   downloads_to_drive:['Download straight to Drive','Colab only'],
-  folder_template:['Folder template','may use {username} and {channel_id}'],
+  folder_template:['Folder template','may use {username} and {channel_id} · empty = inside the data folder'],
   folder_layout:['Folder layout','by_type = photos/, videos/ … · single = one folder'],
   auto_separate_forums:['Separate forum topics','one folder per topic'],
   clone_destination:['Clone destination','me = Saved Messages, or @username / chat ID'],
@@ -696,6 +696,11 @@ const LABELS = {
   api_id:['api_id','from my.telegram.org'], api_hash:['api_hash','from my.telegram.org'],
   session_name:['Session file','tg_session, or a full path to an old .session file'],
   save_login_to_drive:['Save login to Drive','Colab only'],
+};
+// shown greyed in the two path boxes: what they become when left empty
+const PLACEHOLDERS = {
+  history_db_path: () => ((S.settings.data_dir || '') + '/tg_media_history.sqlite'),
+  folder_template: () => ((S.settings.data_dir || '') + '/downloads/{username}_{channel_id}'),
 };
 const PARAM_FIELDS = {
   message_ids:{label:'Message IDs', ph:'2250-2300, 2310  —  or paste post links'},
@@ -848,8 +853,10 @@ function fieldHtml(k, v){
     ctl = `<label class="switch"><input type="checkbox" id="s_${k}" ${v?'checked':''}><i></i></label>`;
   else if (SELECTS[k])
     ctl = `<select id="s_${k}">${SELECTS[k].map(o=>`<option ${String(o)===String(v)?'selected':''}>${o}</option>`).join('')}</select>`;
-  else
-    ctl = `<input id="s_${k}" type="${typeof v === 'number' ? 'number' : 'text'}" value="${esc(v)}">`;
+  else {
+    const ph = PLACEHOLDERS[k] ? PLACEHOLDERS[k]() : '';
+    ctl = `<input id="s_${k}" type="${typeof v === 'number' ? 'number' : 'text'}" value="${esc(v)}" placeholder="${esc(ph)}">`;
+  }
   return `<div class="field" data-k="${k}" data-q="${esc((meta[0]+' '+k+' '+meta[1]).toLowerCase())}">${name}<div class="ctl">${ctl}</div></div>`;
 }
 
@@ -1096,6 +1103,18 @@ async function boot(){
   tabs(); buildActions(); buildSettings(); refreshWho();
   $('save').onclick = saveSettings;
   $('sSearch').oninput = filterSettings;
+  // moving the data folder carries the paths that lived inside the old one
+  const dataDirBox = $('s_data_dir');
+  if (dataDirBox) dataDirBox.onchange = () => {
+    const oldDir = S.settings.data_dir || '', newDir = dataDirBox.value.trim();
+    if (!oldDir || !newDir || newDir === oldDir) return;
+    ['s_folder_template', 's_history_db_path'].forEach(id => {
+      const el = $(id); if (!el) return;
+      if (el.value.startsWith(oldDir)) el.value = newDir + el.value.slice(oldDir.length);
+      if (!el.value) el.placeholder = PLACEHOLDERS[id.slice(2)]();
+    });
+    $('saved').textContent = '📁 data folder changed — the two paths above were moved too (press Save)';
+  };
   $('run').onclick = runAction;
   $('stop').onclick = async () => {
     await api('/api/cancel', {});
