@@ -323,6 +323,20 @@ async def download_to(msg, entity, target: Path, cfg, gate, pool, progress) -> i
     return size
 
 
+def trim_to_budget(items, limit_bytes: int):
+    """Keep items until the per-run byte budget is used up (0 = no limit)."""
+    if not limit_bytes:
+        return items
+    kept, used = [], 0
+    for it in items:
+        size = media_size(it.msg)
+        if kept and used + size > limit_bytes:
+            break
+        kept.append(it)
+        used += size
+    return kept
+
+
 def disk_allows(target: Path, size: int, reserved: int) -> bool:
     """True when the disk has room for this file on top of what is already promised."""
     part = Path(f"{target}.part")
@@ -502,13 +516,17 @@ async def execute_downloads(todo, cfg, gate, db):
     return saved, errs, result
 
 
-async def run_download(cfg, gate, db):
+async def run_download(cfg, gate, db, forget_all: bool = False):
     """The plain download mode (no batches): scan, plan, download, summarise."""
     items, stats, folders = await collect(cfg, gate, db)
+    if forget_all:
+        n = sum(db.forget(it.src.cid, [it.msg.id]) for it in items if it.kind)
+        say(f"♻️ Redownload: forgot {n} history record(s) — every file is fetched again.")
     if cfg.remove_history_ids:
         n = sum(db.forget(cid, cfg.remove_history_ids) for cid in {i.src.cid for i in items})
         say(f"🧹 Forgot {n} history record(s): {sorted(cfg.remove_history_ids)}. Now clear that setting.")
     todo, rows = plan_downloads(items, cfg, db, stats)
+    todo = trim_to_budget(todo, cfg.session_limit_bytes)
     if cfg.show_ledger:
         print_ledger(db, rows)
 

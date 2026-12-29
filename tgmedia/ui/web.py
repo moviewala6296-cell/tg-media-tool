@@ -46,6 +46,7 @@ ACTION_PARAMS = {
     "pack": ("pack",),
     "repair": ("repair_opts",),
     "speedtest": (),
+    "redownload_all": (),
 }
 
 
@@ -625,6 +626,7 @@ const ACTIONS = [
   {id:'batches', label:'🎯 Batch / file codes', hint:'3 · 5-7 · C1-0147', params:['batches','files']},
   {id:'batches', label:'👀 Show batches', hint:'List batches and write index.csv', params:['plan_only']},
   {id:'download', label:'⬇️ Download (no batches)', hint:'Everything matching the settings', params:[]},
+  {id:'redownload_all', label:'♻️ Redownload everything', hint:'Forget the history and fetch every file again', params:['redownload_confirm']},
   {id:'clone', label:'📤 Clone to another chat', hint:'run_mode=clone: reupload or forward', params:[]},
   {id:'info', label:'📊 Info only', hint:'Count what the links hold, save nothing', params:[]},
   {id:'speedtest', label:'⏱ Check download speed', hint:'One short test — Telegram limit or your network?', params:[]},
@@ -727,6 +729,7 @@ const PARAM_FIELDS = {
   repair_action:{label:'action', sel:['check','mark as NOT downloaded','mark as delivered','test ZIP files']},
   repair_batches:{label:'batches', ph:'3'},
   repair_confirm:{label:'confirm the change', check:true},
+  redownload_confirm:{label:'yes — forget the history for these chats and download everything again', check:true},
 };
 let S = {}, current = ACTIONS[0], poll = null, lastEvent = 0, busy = false;
 let filesState = {rows: [], sel: new Set()};
@@ -1090,7 +1093,13 @@ async function runActionDirect(actionId, params, label){
 async function runAction(){
   if (busy) return;
   await saveSettings();
-  runActionDirect(current.id, collectParams(), current.label);
+  const params = collectParams();
+  if (current.id === 'redownload_all' && !params.redownload_confirm){
+    alert('Tick the box first — this forgets the history for these chats.');
+    return;
+  }
+  if (current.id === 'redownload_all') delete params.redownload_confirm;
+  runActionDirect(current.id, params, current.label);
 }
 
 let loginSent = false;

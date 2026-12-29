@@ -10,7 +10,7 @@ import re
 import shutil
 
 from . import progress as progress_mod
-from .engine import execute_downloads
+from .engine import execute_downloads, trim_to_budget
 from .history import backup_history
 from .links import whole_chat
 from .models import category_of, format_clean_filename, media_id, media_size
@@ -202,7 +202,8 @@ def write_index(db, cfg):
     return path
 
 
-async def run_batches(cfg, gate, db, batches="", files="", force=False, plan_only=False, batches_per_run=1):
+async def run_batches(cfg, gate, db, batches="", files="", force=False, plan_only=False, batches_per_run=1,
+                      forget_all=False):
     """Batch mode: plan codes for the whole chat, then download the chosen / next batch."""
     batch_root(cfg)
     # Numbering needs the complete chat, so the partial-scan limit is not used here.
@@ -211,6 +212,9 @@ async def run_batches(cfg, gate, db, batches="", files="", force=False, plan_onl
     if stats["links_failed"]:
         raise ValueError("❌ A link could not be scanned completely, so no batches were planned. Fix it and retry.")
     assign_codes(db, items, cfg)
+    if forget_all:
+        n = sum(db.forget(it.src.cid, [it.msg.id]) for it in items if it.kind)
+        say(f"♻️ Redownload: forgot {n} history record(s) — every file is fetched again.")
     by_key = {(it.src.cid, it.msg.id): it for it in items}
     rows = [r for r in catalog_rows(db) if (r["channel_id"], r["msg_id"]) in by_key]
 
@@ -258,6 +262,12 @@ async def run_batches(cfg, gate, db, batches="", files="", force=False, plan_onl
             "UPDATE catalog SET delivered='pending' WHERE channel_id=? AND msg_id=?",
             [(it.src.cid, it.msg.id) for it in todo],
         )
+    if not explicit:                      # the per-run budget does not cut a batch you asked for
+        planned = len(todo)
+        todo = trim_to_budget(todo, cfg.session_limit_bytes)
+        if len(todo) < planned:
+            say(f"⏸️ Per-run limit: {planned - len(todo)} file(s) wait for the next run "
+                f"(session_limit_gb = {cfg.session_limit_bytes / 1_073_741_824:.1f}).")
     backup_history(db, cfg)
     say(f"⬇️ {len(todo)} file(s) to download ({human_size(sum(media_size(i.msg) for i in todo))}).")
     try:

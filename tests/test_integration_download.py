@@ -139,6 +139,26 @@ def test_second_run_says_already_done(tmp_path, monkeypatch, capsys):
     runtime.client = None
 
 
+def test_redownload_all_fetches_everything_again(tmp_path, monkeypatch):
+    set_sink(NullSink())
+    data = b"r" * 5000
+    runtime.client = FakeClient(data)
+    cfg = cfg_for(tmp_path)
+    src = Source("-1001234567890", None, "Study", "study", None, None)
+
+    async def fake_channel_messages(link, cfg, gate, db):
+        yield doc_msg(50, len(data)), src, False
+
+    monkeypatch.setattr(scanner, "channel_messages", fake_channel_messages)
+    first = asyncio.run(app.main(cfg))
+    assert len(first) == 1
+    again = asyncio.run(app.main(cfg))
+    assert again == [], "normally the second run skips it"
+    forced = asyncio.run(app.run_action(cfg, "redownload_all"))
+    assert len(forced["saved"]) == 1, "redownload_all forgets the history and fetches it again"
+    runtime.client = None
+
+
 def test_info_only_counts_without_saving(tmp_path, monkeypatch):
     set_sink(NullSink())
     runtime.client = FakeClient(b"x" * 10)

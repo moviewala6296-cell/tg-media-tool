@@ -36,10 +36,12 @@ ACTIONS = (
     "pack",
     "repair",
     "speedtest",
+    "redownload_all",
 )
 
 
-async def main(cfg, batches="", files="", force=False, plan_only=False, batches_per_run=1):
+async def main(cfg, batches="", files="", force=False, plan_only=False, batches_per_run=1,
+               forget_all=False):
     """Validate settings, open the history, run the chosen mode, and always close safely."""
     await runtime.cancel_running()
     clear_notices()
@@ -60,8 +62,9 @@ async def main(cfg, batches="", files="", force=False, plan_only=False, batches_
         if cfg.run_mode == "clone":
             return await run_clone(cfg, gate, db)
         if cfg.use_batches:
-            return await run_batches(cfg, gate, db, batches, files, force, plan_only, batches_per_run)
-        return await run_download(cfg, gate, db)
+            return await run_batches(cfg, gate, db, batches, files, force, plan_only, batches_per_run,
+                                     forget_all=forget_all)
+        return await run_download(cfg, gate, db, forget_all=forget_all)
     except StopSession as stop:
         print(f"\n🛑 Session stopped safely.\n{stop}")
         return []
@@ -147,6 +150,8 @@ async def _run_action(cfg, action, topic_plan, message_ids, subjects, force, bat
         opts = dict(repair_opts or {})
         repair(cfg, **opts)
         return {"action": action, "saved": []}
+    if action == "redownload_all":
+        return {"action": action, "saved": await main(cfg, forget_all=True)}
     if action == "speedtest":
         return {"action": action, "saved": [], "speed": await speed_check(cfg)}
     raise ValueError(f"Unknown action {action!r}. Known: {', '.join(ACTIONS)}")

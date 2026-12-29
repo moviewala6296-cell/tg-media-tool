@@ -87,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("speedtest", help="one short speed check: is it Telegram or your network?")
     sub.add_parser("download", help="download with the current settings")
     sub.add_parser("clone", help="clone to another chat")
+    sub.add_parser("redownload", help="forget the history for these chats and fetch every file again")
 
     b = sub.add_parser("batches", help="batch actions (codes, next batch)")
     b.add_argument("--show", action="store_true", help="list the batches only")
@@ -142,8 +143,8 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--no-browser", action="store_true")
 
-    for name in ("info", "download", "clone", "batches", "refresh", "topics", "list", "get", "ids", "have", "pack",
-                 "repair", "speedtest"):
+    for name in ("info", "download", "clone", "redownload", "batches", "refresh", "topics", "list", "get", "ids",
+                 "have", "pack", "repair", "speedtest"):
         _add_overrides(sub.choices[name])
     for name in ("login", "status", "db", "update"):
         _add_set_flag(sub.choices[name])     # these need only --set, not the download flags
@@ -299,6 +300,8 @@ async def _dispatch(args, values) -> int:
         result = await app.run_action(cfg, "download")
     elif cmd == "info":
         result = await app.run_action(cfg, "info")
+    elif cmd == "redownload":
+        result = await app.run_action(cfg, "redownload_all")
     elif cmd == "speedtest":
         result = await app.run_action(cfg, "speedtest")
     elif cmd == "clone":

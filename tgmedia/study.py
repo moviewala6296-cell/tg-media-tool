@@ -9,7 +9,7 @@ from pathlib import Path
 from . import progress as progress_mod
 from . import runtime
 from .batches import needs_download
-from .engine import execute_downloads
+from .engine import execute_downloads, trim_to_budget
 from .flood import StopSession, tg_call
 from .history import backup_history, open_history, summary_line
 from .links import detect_source_pattern, whole_chat
@@ -334,6 +334,12 @@ async def study(cfg, action, topic_plan="", message_ids="", subjects="", force=F
             )
             todo.append(it)
             keys.append((it.src.cid, it.msg.id))
+        planned = len(todo)
+        todo = trim_to_budget(todo, cfg.session_limit_bytes)
+        if len(todo) < planned:
+            say(f"⏸️ Per-run limit: {planned - len(todo)} file(s) wait for the next run "
+                f"(session_limit_gb = {cfg.session_limit_bytes / 1_073_741_824:.1f}).")
+            keys = [(it.src.cid, it.msg.id) for it in todo]
         with db.conn:
             db.conn.executemany("INSERT OR REPLACE INTO study VALUES(?,?,'pending')", keys)
         backup_history(db, cfg)

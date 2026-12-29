@@ -325,6 +325,14 @@ def test_web_sink_emits_board_and_table(webapp):
     assert kinds == ["board", "table", "say"]
 
 
+def test_redownload_all_is_an_action_everywhere():
+    from tgmedia import app, cli
+
+    assert "redownload_all" in app.ACTIONS
+    assert "redownload_all" in web.ACTION_PARAMS
+    assert "redownload" in cli.build_parser()._subparsers._group_actions[0].choices
+
+
 def test_speedtest_is_a_web_action(webapp):
     """The page must be allowed to call it (it used to answer Unknown action)."""
     assert "speedtest" in web.ACTION_PARAMS
