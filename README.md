@@ -35,6 +35,7 @@ python run.py pack --what "downloaded batches"   # ZIP it
 python run.py speedtest                          # one short check: Telegram limit or your network?
 python run.py repair --action check              # history health, lost files
 python run.py serve                              # the web page
+python run.py update                             # pull the newest version from GitHub
 ```
 
 `python run.py --help`, and `python run.py <command> --help` for every option.
@@ -87,12 +88,16 @@ check-and-repair.
 * **Batch download from the page** — "Show batches" lists every batch with a ⬇️ Download button.
 * **Quiet output** — the screen shows the important lines only; the detail goes to
   `<data_dir>/tgmedia.log` (`--debug` shows it live).
+* **Self update** — the ⟳ Update button in the page header (or `python run.py update`) pulls the newest
+  code from GitHub. Your settings, session, history database and downloads are never touched; restart
+  the tool afterwards.
 * **One folder to change** — `data_dir` is the base: `folder_template` and `history_db_path` are
   *inside it* when left empty, and moving `data_dir` (CLI `--data-dir` or the web field) carries them
   along. `python run.py db` prints the history file, the downloads folder and what the database holds.
-* **Gentle on a non-Premium account** — when Telegram pauses a download, the run asks for fewer
-  chunks at once (never remembered, never applied to the next run), and the progress line shows
-  MB/GB instead of raw bytes. Every finished run prints the folder it saved into.
+* **Gentle on a non-Premium account** — when Telegram pauses a download, the run sets itself a
+  temporary speed ceiling from what Telegram just allowed (never below 1 MB/s, +10 % after 20 s of
+  calm, gone again at 60 MB/s), and the next run starts at full speed. The progress line shows
+  MB/GB, and every finished run prints the folder it saved into.
 * **Speed check** — a single short test (a few MB, one connection): says whether a slow download is
   Telegram's non-Premium limit, your network, or a `max_speed_mb` you set. It is a check only —
   nothing is remembered or applied to later downloads.
@@ -123,7 +128,7 @@ tgmedia/               the package (see AGENTS.md for every function)
   session.py app.py                            — login + one place per command
   ui/console.py ui/colab.py ui/web.py          — the front-ends
 colab/                 the Colab notebook
-tests/                 132 tests, no network needed
+tests/                 142 tests, no network needed
 ```
 
 ## Testing

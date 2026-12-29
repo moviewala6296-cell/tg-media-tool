@@ -65,6 +65,8 @@ progress.current.say() / .board() / .table()      (the UI that is plugged in)
 | change the CLI flags | `cli.py` → `build_parser`, `OVERRIDES` |
 | change the web page (HTML/CSS/JS) | `ui/web.py` → `PAGE` (one string at the bottom) and `WebApp`/`Handler` above it |
 | change the speed check | `speedtest.py` → `measure` (what is downloaded) and `verdict` (the wording) |
+| change how a run slows down after a Telegram pause | `flood.py` → `ease_off`, `maybe_speed_up`, `trip` (per run only!) |
+| change the self update | `update.py` → `remote_version`, `download_tarball`, `copy_tree` |
 | change the Colab board/tables | `ui/colab.py` → `render_board`, `render_table` |
 | change what the terminal prints | `ui/console.py` → `CliSink`; base behaviour in `progress.py` → `ConsoleSink` |
 | change login (phone / code / 2FA, session file, "safe to run again", closing the old client) | `session.py` → `already_logged_in`, `_drop_client`, `login_interactive`, `login_with_session`, `send_code` |
@@ -176,17 +178,25 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `FloodGate.gap` | seconds between chunk requests for that ceiling |
 | `FloodGate._chunk_slot()` | reserve the next chunk slot |
 | `FloodGate.wait(paced=True)` | wait out a cooldown; space API calls (`paced=True`) or not (chunks) |
-| `FloodGate.set_chunk_cap(n)` | how many chunk requests the run may keep in flight (files × chunk workers) |
-| `FloodGate.chunk_slot()` / `chunk_done()` | wait for a slot / release it (around every GetFileRequest) |
-| `FloodGate.ease_off(factor=0.6)` | after a Telegram pause: allow fewer chunk requests at once (this run only, never remembered) |
-| `FloodGate.maybe_speed_up()` | a calm minute: allow one more chunk request again |
+| `FloodGate.note(nbytes)` | count what was downloaded, to measure the rate Telegram allows |
+| `FloodGate.ease_off(wait_seconds)` | after a download pause: set **this run's** ceiling from the measured rate (bytes / (time + pause) × 0.9), never below 1 MB/s; nothing stored |
+| `FloodGate.maybe_speed_up()` | 20 s calm: +10 %; above 60 MB/s the ceiling is dropped (unlimited again) |
+| `FloodGate._flood_count` | 3rd pause in one run and later: wait longer (back off 20 s per extra pause, max 120 s) |
 | `handle_flood(gate, exc, what)` | remember a FloodWait |
 | `tg_call(gate, cfg, factory, what, timeout, retries)` | run one Telegram request: obey FloodWait, retry network errors |
 
-> **The slow-download fix lives here.** v2 learned a "safe speed" from a FloodWait, stored it in the
-> database (`meta.safe_mb`) and capped every later run at it (recovering only 7 % per 90 s). That
-> learning is gone: a cooldown is waited out, then downloads run at full speed. `gate.speed_cap` is now
-> only the user's `max_speed_mb`. Guarded by `tests/test_engine_download.py::test_no_sticky_speed_cap_after_a_flood_wait`.
+> **The speed model lives here** (changed three times — read this before touching it):
+> * v2 learned a "safe speed" from a FloodWait, stored it (`meta.safe_mb`) and capped every later run at
+>   it → permanently slow (7 % recovery per 90 s).
+> * v3.0 dropped the learning → fast, but a non-Premium account hit FloodWaits often.
+> * v3.2.2 capped the *number of chunk requests in flight* → collapsed to 1 after a few pauses and the
+>   download looked frozen.
+> * **v3.3 (now):** the ceiling is a **rate in MB/s**, measured from what Telegram actually allowed
+>   (bytes since the last pause ÷ time, pause included, × 0.9), floor 1 MB/s, +10 % after 20 s of
+>   calm, dropped entirely above 60 MB/s — and **per run only, never written to the database**.
+>   A 3rd pause in one run also adds a longer back-off.
+>   Guarded by `tests/test_engine_download.py::test_speed_ceiling_is_per_run_only` and
+>   `tests/test_speedtest.py::test_the_ceiling_comes_from_what_telegram_allowed`.
 
 ### `tgmedia/history.py` — the SQLite database (same file/tables as v2.x)
 | Name | What it does |
@@ -273,6 +283,19 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `refresh_message(msg, cfg, gate)` | re-read the test message — a saved list holds an expired file reference |
 | `measure_with_refresh(msg, gate, cfg)` | `measure()`, refreshing the message once on FileReferenceExpiredError |
 | `check_speed(cfg, gate, db, say)` | the whole check: pick a file, refresh it, ping, measure, print the verdict |
+
+### `tgmedia/update.py` — self update from GitHub
+| Name | What it does |
+|---|---|
+| `REPO`, `BRANCH`, `RAW_VERSION_URL`, `TARBALL_URL` | where the newest code lives |
+| `KEEP_NAMES`, `KEEP_SUFFIXES` | never overwritten: settings, `.session`, `.sqlite`, `.log`, `.part` … |
+| `project_root()` | the folder holding `tgmedia/` |
+| `parse_version(text)` | read `__version__ = "…"` |
+| `is_newer(remote, local)` | numeric compare (3.10 > 3.9) |
+| `remote_version(timeout)` | the version published on GitHub |
+| `download_tarball(dest)`, `extract(tarball, into)` | main branch as `.tar.gz`, unpacked |
+| `copy_tree(src, dst)` | copy the program files over `dst`, leaving your data alone |
+| `update(root, check_only)` | check + install → `{ok, updated, from, to, files, message}` (git pull when it is a checkout, tarball otherwise) |
 
 ### `tgmedia/clone.py`
 | Name | What it does |
@@ -460,7 +483,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 ## 5. Tests
 
 ```bash
-python -m pytest tests -q          # 132 tests, ~10 s, no network, no account
+python -m pytest tests -q          # 142 tests, ~10 s, no network, no account
 ```
 
 | File | Covers |
@@ -470,6 +493,7 @@ python -m pytest tests -q          # 132 tests, ~10 s, no network, no account
 | `tests/test_core_pure.py` | settings defaults + every validation error, chunk snapping, all link patterns, file names, filters, study parsing |
 | `tests/test_storage.py` | history reserve/done/fail/forget/backup, texts rebuild, batch codes + selection + index.csv, study plans, pack/zip/copy/deliver, download planning limits |
 | `tests/test_integration_download.py` | a whole `app.main` download run with a fake Telegram (text + media + messages.txt), second run skips, `info_only` saves nothing, and a **feature-surface check** |
+| `tests/test_update.py` | version compare, the copy that leaves your settings/session/history alone, check-only, network errors |
 | `tests/test_speedtest.py` | the speed check: the small budget, the file end, and every verdict (Telegram limit / network / fine / your own limit) |
 | `tests/test_frontends.py` | CLI (`--version`, `--help`, `settings`, overrides, login errors), Colab HTML, the web server (page, state, save settings, action error path, download endpoint, topics/files events, the Stop race, quiet browser open) |
 | `tests/test_session_login.py` | `FakeTG` client: "already logged in → do nothing", old client disconnected before a new one, `connect` reuses/replaces, `send_code`/`submit_code` |

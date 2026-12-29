@@ -399,6 +399,16 @@ def test_cancel_stops_only_the_action_not_the_connection(webapp):
     other.cancel()
 
 
+def test_web_update_endpoint(webapp, monkeypatch):
+    from tgmedia import update as update_mod
+
+    _app, base = webapp
+    monkeypatch.setattr(update_mod, "update", lambda **kw: {
+        "ok": True, "updated": True, "to": "9.9.9", "message": "Updated 3.3.0 → 9.9.9. Restart the tool."})
+    out = _post(base + "/api/update", {})
+    assert out["updated"] is True and out["to"] == "9.9.9"
+
+
 def test_stop_server_endpoint(webapp):
     app, base = webapp
     assert _post(base + "/api/shutdown", {})["stopping"] is False, "not started by serve(): says so"

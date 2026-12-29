@@ -15,7 +15,7 @@ from . import BUILD, version_line
 from . import settings as settings_mod
 
 #: commands that work offline (they never talk to Telegram)
-LOCAL_COMMANDS = ("pack", "repair", "db")
+LOCAL_COMMANDS = ("pack", "repair", "db", "update")
 
 # (flag, settings key, kind)  — convenience shortcuts for the most-used settings
 OVERRIDES = [
@@ -75,6 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("status", help="who is logged in")
     sub.add_parser("db", help="what your history database holds (no login needed)")
+    up = sub.add_parser("update", help="download the newest version of this tool from GitHub")
+    up.add_argument("--check", action="store_true", help="only say whether an update exists")
 
     st = sub.add_parser("settings", help="show or change the settings file")
     st.add_argument("--show", action="store_true")
@@ -143,7 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("info", "download", "clone", "batches", "refresh", "topics", "list", "get", "ids", "have", "pack",
                  "repair", "speedtest"):
         _add_overrides(sub.choices[name])
-    for name in ("login", "status", "db"):
+    for name in ("login", "status", "db", "update"):
         _add_set_flag(sub.choices[name])     # these need only --set, not the download flags
     return p
 
@@ -252,6 +254,13 @@ async def _dispatch(args, values) -> int:
         if args.db:
             print(f"📄 History database: {args.db}")
         return 0
+
+    if cmd == "update":
+        from . import update as update_mod
+
+        report = update_mod.update(check_only=args.check)
+        print(("✅ " if report.get("ok") else "❌ ") + (report.get("message") or report.get("error", "")))
+        return 0 if report.get("ok") else 1
 
     if cmd == "db":
         from . import history as history_mod

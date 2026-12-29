@@ -237,6 +237,15 @@ class WebApp:
     def _finished(self, _task):
         self._running, self._task = False, None
 
+    def update_code(self) -> dict:
+        """Pull the newest version from GitHub (settings, session, history untouched)."""
+        from .. import update as update_mod
+
+        try:
+            return update_mod.update()
+        except Exception as exc:
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
     def stop_server(self) -> dict:
         """Stop the web server itself (the page is closing)."""
         self._running = False
@@ -354,6 +363,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self.web.cancel())
             elif url.path == "/api/shutdown":
                 self._json(self.web.stop_server())
+            elif url.path == "/api/update":
+                self._json(self.web.update_code())
             else:
                 self._json({"error": "not found"}, 404)
         except Exception as exc:
@@ -539,6 +550,7 @@ tr.sel{background:#152033}
 <header>
   <h1>📥 Telegram Media Tool</h1>
   <span class="pill" id="who">checking…</span>
+  <button class="tiny" id="updateApp" title="Download the newest version from GitHub">⟳ Update</button>
   <button class="tiny" id="stopServer" title="Stop the web server">⏻ Stop server</button>
 </header>
 <nav>
@@ -1123,6 +1135,13 @@ async function boot(){
       if (!st.running){ busy = false; setBusy(false); } }, 1500);
   };
   $('clearLog').onclick = () => { $('log').innerHTML = ''; };
+  $('updateApp').onclick = async () => {
+    const b = $('updateApp'); b.disabled = true; b.textContent = '⟳ checking…';
+    const r = await api('/api/update', {});
+    b.disabled = false; b.textContent = '⟳ Update';
+    alert(r.ok ? (r.message || 'done') : ('❌ ' + (r.error || 'update failed')));
+    if (r.updated) $('build').textContent = 'Telegram Media Tool ' + (r.to || '') + ' — restart the tool to use it';
+  };
   $('stopServer').onclick = async () => {
     if (!confirm('Stop the web server? This page will stop working.')) return;
     await api('/api/shutdown', {});
