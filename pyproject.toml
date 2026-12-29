@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tg-media-tool"
+version = "3.0.0"
+description = "Download, archive or clone Telegram messages and media — CLI, web UI and Colab notebook."
+requires-python = ">=3.10"
+dependencies = ["telethon==1.46.0"]
+
+[project.optional-dependencies]
+speed = ["cryptg==0.6.0"]
+bars = ["tqdm>=4.66"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+tgmedia = "tgmedia.cli:main"
+
+[tool.setuptools]
+packages = ["tgmedia", "tgmedia.ui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

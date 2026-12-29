@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.session
+*.session-journal
+tgmedia_settings.json
+tg_media_history.sqlite*
+*.part
+*.part.meta
+zips/
+downloads/
+.pytest_cache/
