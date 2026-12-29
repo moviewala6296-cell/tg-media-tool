@@ -292,7 +292,8 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `project_root()` | the folder holding `tgmedia/` |
 | `parse_version(text)` | read `__version__ = "…"` |
 | `is_newer(remote, local)` | numeric compare (3.10 > 3.9) |
-| `remote_version(timeout)` | the version published on GitHub |
+| `remote_version(timeout)` | the version published on GitHub — reads the raw file **and** the contents API, takes the higher one (the raw CDN lags a few minutes behind a push) |
+| `_read(url, headers, timeout)` | one HTTP GET with the tool's User-Agent |
 | `download_tarball(dest)`, `extract(tarball, into)` | main branch as `.tar.gz`, unpacked |
 | `copy_tree(src, dst)` | copy the program files over `dst`, leaving your data alone |
 | `update(root, check_only)` | check + install → `{ok, updated, from, to, files, message}` (git pull when it is a checkout, tarball otherwise) |

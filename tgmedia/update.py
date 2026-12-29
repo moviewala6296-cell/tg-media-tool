@@ -21,7 +21,9 @@ from . import __version__
 REPO = "moviewala6296-cell/tg-media-tool"
 BRANCH = "main"
 RAW_VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/tgmedia/__init__.py"
+API_VERSION_URL = f"https://api.github.com/repos/{REPO}/contents/tgmedia/__init__.py?ref={BRANCH}"
 TARBALL_URL = f"https://codeload.github.com/{REPO}/tar.gz/refs/heads/{BRANCH}"
+UA = {"User-Agent": "tg-media-tool"}
 
 #: files an update never overwrites (your data, not the program)
 KEEP_NAMES = {"tgmedia_settings.json", ".git"}
@@ -48,10 +50,29 @@ def is_newer(remote: str, local: str) -> bool:
     return _parts(remote) > _parts(local)
 
 
+def _read(url: str, headers: dict | None = None, timeout: float = 15.0) -> str:
+    request = urllib.request.Request(url, headers={**UA, **(headers or {})})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read().decode("utf-8", "replace")
+
+
 def remote_version(timeout: float = 15.0) -> str:
-    """The version number published on GitHub ('' when it cannot be read)."""
-    with urllib.request.urlopen(RAW_VERSION_URL, timeout=timeout) as response:
-        return parse_version(response.read().decode("utf-8", "replace"))
+    """The version number published on GitHub ('' when it cannot be read).
+
+    Two sources: the raw file (fast, but a CDN cache can lag a few minutes behind a push)
+    and the contents API. The higher one wins.
+    """
+    found = []
+    for url, headers in (
+        (RAW_VERSION_URL, {}),
+        (API_VERSION_URL, {"Accept": "application/vnd.github.raw"}),
+    ):
+        try:
+            found.append(parse_version(_read(url, headers, timeout)))
+        except Exception:  # one source is enough
+            continue
+    found = [v for v in found if v]
+    return max(found, key=_parts) if found else ""
 
 
 def download_tarball(dest: Path, timeout: float = 60.0) -> Path:
