@@ -175,6 +175,10 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `FloodGate.gap` | seconds between chunk requests for that ceiling |
 | `FloodGate._chunk_slot()` | reserve the next chunk slot |
 | `FloodGate.wait(paced=True)` | wait out a cooldown; space API calls (`paced=True`) or not (chunks) |
+| `FloodGate.set_chunk_cap(n)` | how many chunk requests the run may keep in flight (files × chunk workers) |
+| `FloodGate.chunk_slot()` / `chunk_done()` | wait for a slot / release it (around every GetFileRequest) |
+| `FloodGate.ease_off(factor=0.6)` | after a Telegram pause: allow fewer chunk requests at once (this run only, never remembered) |
+| `FloodGate.maybe_speed_up()` | a calm minute: allow one more chunk request again |
 | `handle_flood(gate, exc, what)` | remember a FloodWait |
 | `tg_call(gate, cfg, factory, what, timeout, retries)` | run one Telegram request: obey FloodWait, retry network errors |
 
@@ -265,7 +269,9 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 | `types_get_file(location, offset, limit)` | builds the `GetFileRequest` (one place, so tests can fake it) |
 | `latency_ms(gate, cfg)` | round-trip time of one tiny API call |
 | `verdict(result, ping, limit_mb)` | plain words: Telegram's non-Premium limit, your network, or your own `max_speed_mb` |
-| `check_speed(cfg, gate, db, say)` | the whole check: pick a file, ping, measure, print the verdict |
+| `refresh_message(msg, cfg, gate)` | re-read the test message — a saved list holds an expired file reference |
+| `measure_with_refresh(msg, gate, cfg)` | `measure()`, refreshing the message once on FileReferenceExpiredError |
+| `check_speed(cfg, gate, db, say)` | the whole check: pick a file, refresh it, ping, measure, print the verdict |
 
 ### `tgmedia/clone.py`
 | Name | What it does |
@@ -352,7 +358,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 |---|---|
 | `ACTIONS` | every action name a UI may ask for |
 | `main(cfg, batches, files, force, plan_only, batches_per_run)` | validate → connect → open history → run the mode → always close safely |
-| `run_action(cfg, action, **params)` | **one entry point for all UIs**: resets the channel-list mode to `saved`, then `_run_action` dispatches to `main` / `study` / `deliver` / `repair` / `speed_check` |
+| `run_action(cfg, action, **params)` | **one entry point for all UIs**: resets the channel-list mode to `saved`, runs `_run_action`, and adds `folders` (where the saved files went) to the result |
 | `_run_action(...)` | the branches (one per action name) |
 | `config_from(values, require_links)` | thin alias for `settings.build_config` |
 
@@ -453,7 +459,7 @@ scan pages, the ledger — `logs.debug(...)`. Never `print` the same thing twice
 ## 5. Tests
 
 ```bash
-python -m pytest tests -q          # 125 tests, ~10 s, no network, no account
+python -m pytest tests -q          # 129 tests, ~10 s, no network, no account
 ```
 
 | File | Covers |
