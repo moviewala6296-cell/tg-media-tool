@@ -6,16 +6,16 @@ import zipfile
 
 from .batches import batch_report, catalog_rows, code_of, needs_download, parse_selection, write_index
 from .history import backup_history, open_history
-from .pack import check_zip
+from .pack import check_archive
 
 
 def repair(cfg, action="check", batches="", files="", zip_folder="", confirm=False):
     """Step 6. Changes need the confirm box."""
     if action == "test ZIP files":
-        found = sorted(Path(zip_folder).rglob("*.zip"))
+        found = sorted([*Path(zip_folder).rglob("*.zip"), *Path(zip_folder).rglob("*.tar")])
         for z in found:
             try:
-                check_zip(z)
+                check_archive(z)
                 print(f"✅ {z.name}")
             except (IOError, zipfile.BadZipFile) as exc:
                 print(f"❌ {z.name}: {exc} — delete it and pack that batch again.")

@@ -21,6 +21,26 @@ def test_defaults_are_complete_and_local():
     assert not cfg.folder_template.startswith("/content"), "defaults work outside Colab"
 
 
+def test_drive_settings_keep_the_important_files_on_drive():
+    d = settings.drive_settings("/content/drive/MyDrive/TelegramMediaTool")
+    assert d["session_name"].endswith("/TelegramMediaTool/tg_session.session")
+    assert d["history_db_path"].endswith("/TelegramMediaTool/tg_media_history.sqlite")
+    assert d["folder_template"].startswith("/content/"), "downloads stay local"
+    assert d["session_limit_gb"] == 10.0, "one run is capped at 10 GB"
+    assert d["use_google_drive"] is True
+    cfg = settings.build_config({**settings.defaults(), **d, "links_input": "x"})
+    assert cfg.session_limit_bytes == 10 * settings.GB
+    assert cfg.history_db.name == "tg_media_history.sqlite"
+
+
+def test_archive_format_defaults_to_tar():
+    cfg = settings.build_config({**settings.defaults(), "links_input": "x"})
+    assert cfg.archive_format == "tar"
+    assert settings.build_config({**settings.defaults(), "links_input": "x", "archive_format": "zip"}).archive_format == "zip"
+    with pytest.raises(ValueError, match="archive_format"):
+        settings.build_config({**settings.defaults(), "links_input": "x", "archive_format": "rar"})
+
+
 def test_paths_follow_data_dir_when_empty(tmp_path):
     values = {**settings.defaults(), "links_input": "x", "data_dir": str(tmp_path / "new place")}
     cfg = settings.build_config(values)

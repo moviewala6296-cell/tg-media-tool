@@ -87,6 +87,7 @@ def defaults() -> dict:
         # --- folders ---
         "folder_template": "",
         "folder_layout": "by_type",
+        "archive_format": "tar",
         "auto_separate_forums": True,
         # --- clone ---
         "clone_destination": "me",
@@ -137,6 +138,25 @@ def _coerce(value, template):
     if isinstance(template, str):
         return str(value)
     return value
+
+
+def drive_settings(drive_dir: str = "/content/drive/MyDrive/TelegramMediaTool") -> dict:
+    """Colab: keep the login, the history and the settings on Google Drive.
+
+    Downloads stay in /content (fast and local); the files you would hate to lose after a
+    runtime reset live on Drive. One run is capped at 10 GB, which is as much as Drive
+    takes comfortably in one go.
+    """
+    base = str(drive_dir).rstrip("/")
+    return {
+        "use_google_drive": True,
+        "drive_dir": base,
+        "data_dir": "/content",
+        "history_db_path": f"{base}/tg_media_history.sqlite",
+        "session_name": f"{base}/tg_session.session",
+        "folder_template": "/content/telegram_downloads/{username}_{channel_id}",
+        "session_limit_gb": 10.0,
+    }
 
 
 def normalize(values: dict | None) -> dict:
@@ -190,6 +210,7 @@ class Cfg:
     drive_dir: object
     folder_template: str
     folder_layout: str
+    archive_format: str
     auto_separate_forums: bool
     clone_destination: str
     clone_method: str
@@ -330,6 +351,7 @@ def build_config(values: dict, require_links: bool = True) -> Cfg:
         drive_dir=drive,
         folder_template=template,
         folder_layout=_choice("folder_layout", v["folder_layout"], ("by_type", "single")),
+        archive_format=_choice("archive_format", v.get("archive_format", "tar"), ("tar", "zip")),
         auto_separate_forums=bool(v["auto_separate_forums"]),
         clone_destination=str(v["clone_destination"]).strip(),
         clone_method=_choice("clone_method", v["clone_method"], ("reupload", "forward")),

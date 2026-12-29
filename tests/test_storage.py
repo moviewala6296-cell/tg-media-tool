@@ -216,6 +216,18 @@ def test_show_files_sends_every_row_to_the_ui(tmp_path):
     db.close()
 
 
+def test_trim_to_budget_stops_at_the_limit(tmp_path):
+    from tgmedia.engine import trim_to_budget
+    from tgmedia.models import Item, Source
+
+    src = Source("-100", None, "Study", "study")
+    items = [Item(fake_doc_msg(i, size=4 * 1024 * 1024), src, "document") for i in range(1, 6)]
+    kept = trim_to_budget(items, 9 * 1024 * 1024)     # 2 files fit, the 3rd would pass it
+    assert len(kept) == 2
+    assert trim_to_budget(items, 0) == items, "0 = no limit"
+    assert len(trim_to_budget(items[:1], 1)) == 1, "at least one file always goes"
+
+
 def test_pack_zips_finished_files(tmp_path):
     cfg = cfg_for(tmp_path)
     folder = tmp_path / "stuff"
@@ -246,17 +258,40 @@ def test_copy_verified_copies_once(tmp_path):
     assert second == first, "an identical copy is reused"
 
 
-def test_deliver_packs_a_folder(tmp_path):
+def test_deliver_packs_a_folder_as_tar(tmp_path):
+    """The default archive is an uncompressed tar."""
     cfg = cfg_for(tmp_path)
     folder = tmp_path / "myfiles"
     folder.mkdir()
     (folder / "a.txt").write_text("hello")
     out = pack.deliver(cfg, what="my own path", own_path=str(folder), send_to="keep here")
-    assert len(out) == 1 and out[0].endswith(".zip")
-    import zipfile
+    assert len(out) == 1 and out[0].endswith(".tar")
+    import tarfile
 
-    with zipfile.ZipFile(out[0]) as z:
-        assert "a.txt" in z.namelist()
+    with tarfile.open(out[0]) as t:
+        assert t.getnames() == ["a.txt"]
+
+
+def test_deliver_can_still_make_a_zip(tmp_path):
+    cfg = cfg_for(tmp_path, archive_format="zip")
+    folder = tmp_path / "myfiles"
+    folder.mkdir()
+    (folder / "a.txt").write_text("hello")
+    out = pack.deliver(cfg, what="my own path", own_path=str(folder), send_to="keep here")
+    assert out[0].endswith(".zip")
+
+
+def test_tar_is_checked_like_a_zip(tmp_path):
+    folder = tmp_path / "f"
+    folder.mkdir()
+    (folder / "a.bin").write_bytes(b"\0" * 2048)
+    files = pack.finished_files(folder)
+    target = pack.make_tar(files, folder, tmp_path / "x.tar")
+    pack.check_tar(target, {"a.bin": 2048})
+    with pytest.raises(IOError, match="do not match"):
+        pack.check_tar(target, {"a.bin": 1})
+    pack.check_archive(target)
+    pack.check_archive(target.with_suffix(".zip")) if False else None
 
 
 def test_plan_downloads_respects_limits(tmp_path):

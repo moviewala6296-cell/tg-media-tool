@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -55,6 +56,45 @@ def make_zip(files, base: Path, target: Path, extra=()) -> Path:
     return target
 
 
+def make_tar(files, base: Path, target: Path, extra=()) -> Path:
+    """Store files in an uncompressed tar (no CPU spent, nothing to decompress), then verify it."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    total = sum(p.stat().st_size for p in files)
+    if shutil.disk_usage(target.parent).free < total + 200 * 1_048_576:
+        raise ValueError(f"💽 Not enough free space to make a {human_size(total)} tar.")
+    tmp, expected = target.with_name(target.name + ".tmp"), {}
+    with tarfile.open(tmp, "w") as tar, progress_bar(total, target.name) as bar:
+        for p, name in [(p, p.relative_to(base).as_posix()) for p in files] + list(extra):
+            tar.add(p, arcname=name)
+            expected[name] = p.stat().st_size
+            bar.update(p.stat().st_size)
+    check_tar(tmp, expected)
+    os.replace(tmp, target)
+    return target
+
+
+def check_tar(path: Path, expected=None):
+    """Raise IOError when a tar does not hold exactly the expected files."""
+    with tarfile.open(path) as tar:
+        got = {m.name: m.size for m in tar.getmembers() if m.isfile()}
+    if expected and got != expected:
+        raise IOError("tar contents do not match the files")
+
+
+def check_archive(path: Path, expected=None):
+    """Check a .tar or a .zip by its name."""
+    if str(path).lower().endswith(".tar"):
+        return check_tar(path, expected)
+    return check_zip(path, expected)
+
+
+def make_archive(files, base: Path, target: Path, extra=(), fmt: str = "tar") -> Path:
+    """tar (default, no compression) or zip."""
+    if fmt == "zip":
+        return make_zip(files, base, target.with_suffix(".zip"), extra)
+    return make_tar(files, base, target.with_suffix(".tar"), extra)
+
+
 def check_zip(path: Path, expected=None):
     """Raise IOError when a ZIP is damaged or does not hold exactly the expected files."""
     with zipfile.ZipFile(path) as z:
@@ -70,12 +110,12 @@ def copy_verified(src: Path, dst_dir: Path) -> Path:
     dst_dir.mkdir(parents=True, exist_ok=True)
     size, dst = src.stat().st_size, dst_dir / src.name
     if dst.exists() and dst.stat().st_size == size:
-        if dst.suffix != ".zip":
+        if dst.suffix not in (".zip", ".tar"):
             return dst
         try:
-            check_zip(dst)
+            check_archive(dst)
             return dst
-        except (IOError, zipfile.BadZipFile):
+        except (IOError, zipfile.BadZipFile, tarfile.TarError):
             say(f"🩹 {dst.name} on the destination is damaged; copying again.")
             dst.unlink()
     dst = free_name(dst)
@@ -151,8 +191,8 @@ def deliver(
                 code_of(r) not in here and r["delivered"] != "yes" for r in rows if (r["num"], r["batch"]) == key
             )
             jobs.append((folder.name + ("_partial" if partial else ""), files, folder, None))
-    elif what == "ZIPs already made":
-        jobs = [(z.stem, [], None, z) for z in sorted(zip_dir.glob("*.zip"))]
+    elif what == "ZIPs already made":      # name kept for old settings; covers .tar too
+        jobs = [(z.stem, [], None, z) for z in sorted([*zip_dir.glob("*.zip"), *zip_dir.glob("*.tar")])]
     else:
         src = Path(own_path.strip())
         if not own_path.strip() or not src.exists():
@@ -191,8 +231,9 @@ def deliver(
                     for p in chats.rglob("messages.*")
                     if p.suffix in (".txt", ".json")
                 ]
-            zipped = make_zip(files, base, free_name(zip_dir / f"{label}.zip"), extra)
-            print(f"✅ ZIP checked: {zipped}")
+            fmt = getattr(cfg, "archive_format", "tar")
+            zipped = make_archive(files, base, free_name(zip_dir / label), extra, fmt)
+            print(f"✅ {zipped.suffix[1:].upper()} checked: {zipped}")
         sources = [zipped] if zipped else files
 
         if to_drive:
@@ -251,10 +292,14 @@ def deliver(
 
 
 __all__ = [
+    "check_archive",
+    "check_tar",
     "check_zip",
     "copy_verified",
     "deliver",
     "finished_files",
+    "make_archive",
+    "make_tar",
     "make_zip",
     "progress_bar",
     "set_delivered",
