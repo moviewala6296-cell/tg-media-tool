@@ -102,6 +102,24 @@ def test_full_download_run(tmp_path, monkeypatch):
     runtime.client = None
 
 
+def test_run_action_reports_where_the_files_went(tmp_path, monkeypatch):
+    """The UI shows the folder, so a finished download is easy to find."""
+    set_sink(NullSink())
+    data = b"f" * 4096
+    runtime.client = FakeClient(data)
+    cfg = cfg_for(tmp_path)
+    src = Source("-1001234567890", None, "Study", "study", None, None)
+
+    async def fake_channel_messages(link, cfg, gate, db):
+        yield doc_msg(40, len(data)), src, False
+
+    monkeypatch.setattr(scanner, "channel_messages", fake_channel_messages)
+    result = asyncio.run(app.run_action(cfg, "download"))
+    assert len(result["saved"]) == 1
+    assert result["folders"] == [str(tmp_path / "downloads" / "study_-1001234567890" / "videos")]
+    runtime.client = None
+
+
 def test_second_run_says_already_done(tmp_path, monkeypatch, capsys):
     set_sink(NullSink())
     data = b"e" * 2048

@@ -247,6 +247,7 @@ async def _dispatch(args, values) -> int:
         print(f"⚙️ Settings: {args.settings}")
         print(f"📄 History path: {cfg.history_db}"
               + ("" if cfg.history_db.exists() else "   ⚠️ does not exist yet"))
+        print(f"📁 Downloads: {cfg.folder_template}")
         db = history_mod.open_history(cfg)
         try:
             for line in history_mod.describe(db):
@@ -314,6 +315,8 @@ async def _dispatch(args, values) -> int:
     else:  # refresh falls through to study("refresh")
         result = await app.run_action(cfg, "refresh")
     print(f"\n✅ {cmd} finished · {len(result.get('saved') or [])} file(s)")
+    for folder in result.get("folders") or []:
+        print(f"   📁 {folder}")
     return 0
 
 

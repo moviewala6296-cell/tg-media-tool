@@ -6,6 +6,7 @@ to add a new command for all three.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from . import runtime, speedtest
 from .batches import run_batches
@@ -111,8 +112,10 @@ async def run_action(
     if action != "refresh":
         runtime.REFRESH["mode"] = "saved"
     try:
-        return await _run_action(cfg, action, topic_plan, message_ids, subjects, force, batches, files,
-                                 batches_per_run, plan_only, pack, repair_opts)
+        result = await _run_action(cfg, action, topic_plan, message_ids, subjects, force, batches, files,
+                                   batches_per_run, plan_only, pack, repair_opts)
+        result["folders"] = sorted({str(Path(p).parent) for p in (result.get("saved") or [])})
+        return result
     finally:
         runtime.REFRESH["mode"] = "saved"
 

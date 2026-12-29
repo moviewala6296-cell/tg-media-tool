@@ -283,8 +283,8 @@ class WebApp:
         if action == "refresh":
             runtime.REFRESH["mode"] = "full" if params.pop("full_rescan", False) else "new"
         result = await app.run_action(cfg, action, **params)
-        self._result = {"saved": result.get("saved") or []}
-        self.emit("done", saved=len(self._result["saved"]))
+        self._result = {"saved": result.get("saved") or [], "folders": result.get("folders") or []}
+        self.emit("done", saved=len(self._result["saved"]), folders=self._result["folders"])
 
 
 # ---------------- HTTP ----------------
@@ -914,7 +914,7 @@ function drawBoard(ev){
     ${ev.pace ? '<span>limit ' + ev.pace + ' MB/s</span>' : ''}
     <button class="x" onclick="closeBoard()">✕</button></div>
     <div class="bar" style="margin-top:8px"><i style="width:${ev.pct}%"></i></div>
-    <div style="color:var(--muted);font-size:12px">${ev.pct}% — ${ev.got} / ${ev.total} bytes</div>
+    <div style="color:var(--muted);font-size:12px">${ev.pct}% — ${fmtSize(ev.got)} of ${fmtSize(ev.total)}</div>
     <table class="mini">${files}</table></div>`;
 }
 
@@ -1044,7 +1044,10 @@ async function pollEvents(){
       else if (ev.kind === 'files') drawFiles(ev);
       else if (ev.kind === 'batches') drawBatches(ev);
       else if (ev.kind === 'error') log(esc(ev.text), 'err');
-      else if (ev.kind === 'done') log('✅ finished — ' + ev.saved + ' file(s)', 'ok');
+      else if (ev.kind === 'done'){
+        log('✅ finished — ' + ev.saved + ' file(s)', 'ok');
+        (ev.folders || []).forEach(f => log('📁 ' + esc(f), 'dim'));
+      }
     });
     if (!r.running){ busy = false; setBusy(false); }
   } catch (e) { /* keep polling */ }
